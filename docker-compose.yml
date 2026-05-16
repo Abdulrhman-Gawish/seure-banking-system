@@ -1,0 +1,258 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - frontend
+      - auth-service
+      - user-service
+      - account-service
+      - transaction-service
+    networks:
+      - public
+      - private
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    networks:
+      - private
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    deploy:
+      replicas: 2
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://banking_auth:${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD}@auth-db:5432/auth_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      BCRYPT_SALT_ROUNDS: 12
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY}
+      RABBITMQ_URL: amqp://banking_mq:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672
+      ALLOWED_ORIGINS: https://localhost,http://localhost
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - private
+
+  user-service:
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    deploy:
+      replicas: 2
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://banking_user:${USER_DB_PASSWORD:?set USER_DB_PASSWORD}@user-db:5432/user_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET}
+      FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY:?set FILE_ENCRYPTION_KEY}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY}
+      RABBITMQ_URL: amqp://banking_mq:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672
+      ALLOWED_ORIGINS: https://localhost,http://localhost
+    volumes:
+      - user-uploads:/app/user-service/uploads
+    depends_on:
+      user-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - private
+
+  account-service:
+    build:
+      context: .
+      dockerfile: account-service/Dockerfile
+    deploy:
+      replicas: 2
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      DATABASE_URL: postgresql://banking_account:${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD}@account-db:5432/account_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY}
+      RABBITMQ_URL: amqp://banking_mq:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672
+      ALLOWED_ORIGINS: https://localhost,http://localhost
+    depends_on:
+      account-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - private
+
+  transaction-service:
+    build:
+      context: .
+      dockerfile: transaction-service/Dockerfile
+    deploy:
+      replicas: 2
+    environment:
+      NODE_ENV: production
+      PORT: 3003
+      DATABASE_URL: postgresql://banking_transaction:${TRANSACTION_DB_PASSWORD:?set TRANSACTION_DB_PASSWORD}@transaction-db:5432/transaction_db
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?set INTERNAL_SERVICE_KEY}
+      RABBITMQ_URL: amqp://banking_mq:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672
+      ACCOUNT_SERVICE_URL: http://account-service:3002
+      AUTH_SERVICE_URL: http://auth-service:3000
+      ALLOWED_ORIGINS: https://localhost,http://localhost
+    depends_on:
+      transaction-db:
+        condition: service_healthy
+      account-service:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - private
+
+  email-worker:
+    build:
+      context: .
+      dockerfile: email-worker/Dockerfile
+    environment:
+      NODE_ENV: production
+      RABBITMQ_URL: amqp://banking_mq:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}@rabbitmq:5672
+      RESEND_API_KEY: ${RESEND_API_KEY:?set RESEND_API_KEY}
+      FROM_EMAIL: ${FROM_EMAIL:?set FROM_EMAIL}
+      EMAIL_FROM: ${FROM_EMAIL:?set FROM_EMAIL}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - public
+      - private
+
+  auth-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: banking_auth
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:?set AUTH_DB_PASSWORD}
+      POSTGRES_DB: auth_db
+    volumes:
+      - auth-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking_auth -d auth_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private
+
+  user-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: banking_user
+      POSTGRES_PASSWORD: ${USER_DB_PASSWORD:?set USER_DB_PASSWORD}
+      POSTGRES_DB: user_db
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking_user -d user_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private
+
+  account-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: banking_account
+      POSTGRES_PASSWORD: ${ACCOUNT_DB_PASSWORD:?set ACCOUNT_DB_PASSWORD}
+      POSTGRES_DB: account_db
+    volumes:
+      - account-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking_account -d account_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private
+
+  transaction-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: banking_transaction
+      POSTGRES_PASSWORD: ${TRANSACTION_DB_PASSWORD:?set TRANSACTION_DB_PASSWORD}
+      POSTGRES_DB: transaction_db
+    volumes:
+      - transaction-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking_transaction -d transaction_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: banking_mq
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - private
+      - public
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - private
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s:%(http_port)s/monitoring/"
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    networks:
+      - private
+
+volumes:
+  auth-db-data:
+  user-db-data:
+  account-db-data:
+  transaction-db-data:
+  rabbitmq-data:
+  grafana-data:
+  user-uploads:
+
+networks:
+  public:
+  private:
+    internal: true

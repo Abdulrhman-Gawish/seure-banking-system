@@ -1,0 +1,55 @@
+// account-service/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  FROZEN
+  CLOSED
+}
+
+model BankAccount {
+  id              String         @id @default(uuid())
+  authUserId      String         @unique @map("auth_user_id")
+  accountNumber   String         @unique @map("account_number")
+  balance         Decimal        @default(0.00) @db.Decimal(18, 2)
+  currency        String         @default("USD")
+  status          AccountStatus  @default(PENDING)
+  dailyLimit      Decimal        @default(1000.00) @map("daily_limit") @db.Decimal(18, 2)
+  auditLogs       AccountAudit[] 
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  @@map("bank_accounts")
+}
+
+model AccountAudit {
+  id          String   @id @default(uuid())
+  accountId   String   @map("account_id")
+  changeType  String   @map("change_type") // e.g., STATUS_CHANGE, LIMIT_UPDATE, BALANCE_SNAPSHOT
+  oldValue    String?  @map("old_value")
+  newValue    String?  @map("new_value")
+  reason      String?
+  performedBy String   @map("performed_by") // User ID or "SYSTEM"
+  timestamp   DateTime @default(now())
+  
+  account     BankAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("account_audit_logs")
+}
+
+model IdempotencyKey {
+  key         String   @id
+  processedAt DateTime @default(now()) @map("processed_at")
+
+  @@map("idempotency_keys")
+}

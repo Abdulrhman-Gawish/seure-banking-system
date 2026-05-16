@@ -1,0 +1,36 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum TransactionType {
+  TRANSFER
+  DEPOSIT
+  WITHDRAW
+}
+
+model Transaction {
+  id                String            @id @default(uuid())
+
+  senderAccountId   String?           // null for DEPOSIT
+  receiverAccountId String?           // null for WITHDRAW
+
+  amount            Decimal           @db.Decimal(15, 2)
+  type              TransactionType   // TRANSFER | DEPOSIT | WITHDRAW
+  status            TransactionStatus @default(PENDING)
+  createdAt         DateTime          @default(now())
+
+  @@index([senderAccountId])
+  @@index([receiverAccountId])
+  @@index([status])
+}

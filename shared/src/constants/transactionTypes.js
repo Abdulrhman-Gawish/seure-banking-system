@@ -1,0 +1,11 @@
+export const TRANSACTION_TYPES = Object.freeze({
+  TRANSFER: 'TRANSFER',
+  DEPOSIT: 'DEPOSIT',
+  WITHDRAW: 'WITHDRAW',
+});
+
+export const TRANSACTION_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+});

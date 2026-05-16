@@ -1,0 +1,45 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ActivationStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+model UserProfile {
+  id               String           @id @default(uuid())
+  userId           String           @unique
+  fullName         String
+  email            String           @unique
+  phone            String?          @unique
+  address          String?
+  nationalId       String?          @unique
+  profileImage     String?
+  activationStatus ActivationStatus @default(PENDING)
+  
+  statusHistory    UserStatusHistory[]
+  
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@index([userId])
+}
+
+model UserStatusHistory {
+  id               String           @id @default(uuid())
+  profileId        String
+  profile          UserProfile      @relation(fields: [profileId], references: [id])
+  previousStatus   ActivationStatus
+  newStatus        ActivationStatus
+  changedByAdminId String
+  reason           String?
+  createdAt        DateTime         @default(now())
+}
